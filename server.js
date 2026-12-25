@@ -139,7 +139,12 @@ app.put('/api/data/:kind', auth, list, async (req, res) => {
   try { await save(); res.json({ ok: true }); } catch { res.status(500).json({ error: 'Could not save. Try again.' }); }
 });
 
-const page = name => path.join(__dirname, name);
+// Works whether the pages are in public/ and private/ or uploaded loose beside server.js
+const page = name => {
+  const inFolder = path.join(__dirname, name);
+  return fs.existsSync(inFolder) ? inFolder : path.join(__dirname, path.basename(name));
+};
+app.get('/style.css', (req, res) => res.sendFile(page('public/style.css')));
 app.get('/', (req, res) => current(req) ? res.redirect('/app') : res.sendFile(page('public/index.html')));
 app.get('/app', (req, res) => current(req) ? res.sendFile(page('private/app.html')) : res.redirect('/'));
 app.get('/whiteboard', (req, res) => current(req) ? res.sendFile(page('private/whiteboard.html')) : res.redirect('/'));

@@ -36,8 +36,21 @@ canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
 #msg{position:absolute;left:50%;top:12px;transform:translateX(-50%);background:var(--ink);color:var(--cream);padding:10px 18px;border-radius:8px;pointer-events:none}
 dialog{background:var(--scarlet);color:var(--cream);border:3px solid var(--gold);border-radius:12px;max-width:min(440px,92vw)}
 dialog p{line-height:1.9;font-weight:400}
+/* SmartBoard look */
+body{font-family:Roboto,system-ui,sans-serif;background:linear-gradient(135deg,#4b0000,#800000) fixed #600000}
+h1,h2{font-family:Roboto,system-ui,sans-serif;color:gold}
+header{background:linear-gradient(135deg,#800000,#b22222);border:0;border-radius:0 0 25px 25px;box-shadow:0 5px 20px rgba(0,0,0,.5)}
+button,select{font-family:Roboto,system-ui,sans-serif;font-weight:700;border:0;border-radius:12px;background:linear-gradient(135deg,#b22222,#ffcc00);color:#000;box-shadow:0 4px 10px rgba(0,0,0,.3);transition:transform .2s}
+button:hover:not(:disabled){transform:scale(1.05)}
+button[aria-pressed=true]{background:#fff8e7;color:#800000;box-shadow:0 0 0 3px gold}
+footer{border:0;margin:0 12px 10px;border-radius:20px;background:rgba(255,215,0,.15);box-shadow:0 10px 30px rgba(0,0,0,.4)}
+main{margin:10px 12px;border:5px solid gold;border-radius:20px;overflow:hidden;background:#fff8e7;box-shadow:0 15px 40px rgba(0,0,0,.5)}
+select{min-height:52px;padding:0 10px;font-size:15px}
+#colors{justify-content:center;max-width:720px}
+#colors .sw,#colors .sw:hover{min-width:34px;width:34px;min-height:34px;height:34px;border-radius:50%;background:var(--c);border:2px solid gold}
+#colors .sw[aria-pressed=true]{box-shadow:0 0 0 4px #fff}
 </style>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;700&family=Montserrat:wght@400;700&family=Lobster&family=Pacifico&family=Open+Sans&family=Comic+Neue&display=swap">
 
 <header>
   <h1>Whiteboard</h1>
@@ -55,7 +68,9 @@ dialog p{line-height:1.9;font-weight:400}
     <button id="next" aria-label="Next page">&#9654;</button>
     <button id="add">New page</button>
     <button id="del">Delete page</button>
-    <button id="bg">Background</button>
+    <button id="bg">Page type</button>
+    <select id="font" aria-label="Font for text"><option>Roboto</option><option>Montserrat</option><option>Comic Neue</option><option>Lobster</option><option>Pacifico</option><option>Open Sans</option></select>
+    <button id="emoji">&#128512; Emoji</button>
     <button id="save">Picture</button>
     <button id="pdf">Save PDF</button>
     <button id="full">Full screen</button>
@@ -86,9 +101,10 @@ const $=id=>document.getElementById(id);
 const paper=$('paper'),ink=$('ink'),top_=$('top'),main=document.querySelector('main');
 const P=paper.getContext('2d'),I=ink.getContext('2d'),T=top_.getContext('2d');
 const TOOLS=[['pen','Pen','p'],['marker','Marker','m'],['calli','Calligraphy','c'],['chalk','Chalk','k'],['dash','Dashed','d'],['hi','Highlight','h'],['erase','Eraser','e'],['line','Line','l'],['arrow','Arrow','a'],['rect','Box','r'],['oval','Oval','o'],['text','Text','t']];
-const COLORS=[['#2b1608','Black'],['#ae0001','Scarlet'],['#d3a625','Gold'],['#1a4a8a','Blue'],['#1d6b35','Green'],['#6b2a86','Purple']];
+const COLORS=[['#2b1608','Black'],['#ae0001','Scarlet'],['#d3a625','Gold'],['#1a4a8a','Blue'],['#1d6b35','Green'],['#6b2a86','Purple'],
+  ...'ff0000 ff7f00 ffff00 7fff00 00ff00 00ff7f 00ffff 007fff 0000ff 7f00ff ff00ff ff007f 000000 555555 aaaaaa ffffff ffb3b3 ffcc99 ffff99 ccff99 99ff99 99ffcc 99ffff 99ccff 9999ff cc99ff'.split(' ').map(h=>['#'+h,'Colour #'+h])];
 const SIZES=[3,7,14];
-const BGS=['blank','lined','grid'];
+const BGS=['blank','lined','grid','music','court'];
 const blank=()=>({items:[],redo:[],bg:'blank',w:0,h:0});
 const KEY='gtt-board-'+(new URLSearchParams(location.search).get('u')||'local');
 let pages=[blank()],n=0,tool='pen',color=COLORS[0][0],size=SIZES[1];
@@ -119,7 +135,7 @@ function draw(c,s){
     c.lineWidth=Math.max(1,s.size/3);c.globalAlpha=.65;c.setLineDash([7,2,3,2]);
     for(let j=-3;j<=3;j++){const o=j*s.size/4;c.beginPath();c.moveTo(a[0]+o,a[1]-o/2);for(const q of p)c.lineTo(q[0]+o+((q[0]*7+j*3)%3-1),q[1]-o/2);if(p.length===1)c.lineTo(a[0]+o+1,a[1]);c.stroke()}
   }else if(s.type==='text'){
-    c.font=s.size*5+'px system-ui,sans-serif';c.textBaseline='top';c.fillText(s.text,a[0],a[1]);
+    c.font=s.size*5+'px "'+(s.font||'Roboto')+'",sans-serif';c.textBaseline='top';c.fillText(s.text,a[0],a[1]);
   }else{
     c.beginPath();
     if(s.type==='rect')c.rect(a[0],a[1],b[0]-a[0],b[1]-a[1]);
@@ -136,8 +152,14 @@ function draw(c,s){
 
 function fit(c){const d=devicePixelRatio||1,k=scale();c.setTransform(d*k,0,0,d*k,0,0)}
 function paint(c,w,h,bg){
-  c.fillStyle='#f8f1dc';c.fillRect(0,0,w,h);
+  c.fillStyle='#fff8e7';c.fillRect(0,0,w,h);
   if(bg==='blank')return;
+  if(bg==='music'||bg==='court'){
+    c.strokeStyle='#800000';c.lineWidth=bg==='court'?3:1;c.beginPath();
+    if(bg==='music'){for(let y=60;y+48<h;y+=110)for(let j=0;j<5;j++){c.moveTo(40,y+j*12);c.lineTo(w-40,y+j*12)}}
+    else{const x=w*.1,y=h*.12,cw=w*.8,ch=h*.76;c.rect(x,y,cw,ch);for(const f of[1/3,.5,2/3]){c.moveTo(x+cw*f,y);c.lineTo(x+cw*f,y+ch)}}
+    c.stroke();return;
+  }
   c.strokeStyle='#d8c690';c.lineWidth=1;c.beginPath();
   for(let y=48;y<h;y+=48){c.moveTo(0,y);c.lineTo(w,y)}
   if(bg==='grid')for(let x=48;x<w;x+=48){c.moveTo(x,0);c.lineTo(x,h)}
@@ -192,8 +214,8 @@ top_.addEventListener('pointercancel',lift);
 function startText(at){
   const i=document.createElement('input'),k=scale();
   i.id='typing';i.setAttribute('aria-label','Text to add to the board');
-  i.style.cssText=`left:${Math.min(at[0]*k,W*.7)}px;top:${at[1]*k}px;font:${size*5*k}px system-ui,sans-serif;color:${color}`;
-  typing={i,at:[Math.min(at[0],W*.7/k),at[1]],color,size};
+  i.style.cssText=`left:${Math.min(at[0]*k,W*.7)}px;top:${at[1]*k}px;font:${size*5*k}px '${$('font').value}',sans-serif;color:${color}`;
+  typing={font:$('font').value,i,at:[Math.min(at[0],W*.7/k),at[1]],color,size};
   i.addEventListener('keydown',e=>{e.stopPropagation();if(e.key==='Enter')endText(true);if(e.key==='Escape')endText(false)});
   main.appendChild(i);i.focus();
 }
@@ -201,7 +223,7 @@ function endText(ok){
   if(!typing)return;
   const t=typing;typing=null;
   const text=t.i.value.trim();t.i.remove();
-  if(ok&&text){const s={type:'text',color:t.color,size:t.size,pts:[t.at],text};commit(s);draw(I,s);ui()}
+  if(ok&&text){const s={type:'text',font:t.font,color:t.color,size:t.size,pts:[t.at],text};commit(s);draw(I,s);ui()}
 }
 
 function button(parent,label,cls,fn){const b=document.createElement('button');b.className=cls;b.innerHTML=label;b.onclick=fn;$(parent).appendChild(b);return b}
@@ -209,7 +231,7 @@ const setTool=t=>{endText(true);tool=t;ui()};
 const setColor=c=>{color=c;if(tool==='erase')tool='pen';ui()};
 const setSize=s=>{size=s;ui()};
 const toolB=TOOLS.map(([id,name,key])=>{const b=button('tools',name,'',()=>setTool(id));b.title=name+' ('+key.toUpperCase()+')';return b});
-const colorB=COLORS.map(([c,name],i)=>{const b=button('colors','','sw',()=>setColor(c));b.style.setProperty('--c',c);b.setAttribute('aria-label',name);b.title=name+' ('+(i+1)+')';return b});
+const colorB=COLORS.map(([c,name],i)=>{const b=button('colors','','sw',()=>setColor(c));b.style.setProperty('--c',c);b.setAttribute('aria-label',name);b.title=i<6?name+' ('+(i+1)+')':name;return b});
 const sizeB=SIZES.map((s,i)=>{const b=button('sizes',`<span class="dot" style="width:${8+i*8}px;height:${8+i*8}px"></span>`,'',()=>setSize(s));b.setAttribute('aria-label',['Thin','Medium','Thick'][i]);return b});
 
 function ui(){
@@ -244,7 +266,7 @@ function clearPage(){
   const p=page();if(p.items.length){p.cleared=p.items;p.items=[];p.redo=[]}
   armed=0;keep();render();say('Page cleared. Undo brings it back');
 }
-function background(){const p=page();p.bg=BGS[(BGS.indexOf(p.bg)+1)%BGS.length];keep();render()}
+function background(){const p=page();p.bg=BGS[(BGS.indexOf(p.bg)+1)%BGS.length];keep();render();say('Page type: '+p.bg)}
 function full(){
   const el=document.documentElement;
   const r=document.fullscreenElement?document.exitFullscreen():el.requestFullscreen?.();
@@ -268,12 +290,16 @@ function save(){
 
 $('prev').onclick=()=>go(n-1);$('next').onclick=()=>go(n+1);$('add').onclick=addPage;
 $('bg').onclick=background;$('save').onclick=save;$('full').onclick=full;
-$('del').onclick=delPage;$('pdf').onclick=savePdf;
+$('del').onclick=delPage;
+$('emoji').onclick=()=>{endText(true);const k=scale(),list=['😀','🎵','🏐','📝','⭐','💡','📚','🦁'];
+  const s={type:'text',color,size:14,pts:[[Math.round((.1+Math.random()*.7)*W/k),Math.round((.1+Math.random()*.6)*H/k)]],text:list[Math.random()*list.length|0]};
+  commit(s);draw(I,s);ui()};
+$('pdf').onclick=savePdf;
 $('help').onclick=()=>$('keys').showModal();
 $('undo').onclick=undo;$('redo').onclick=redo;$('clear').onclick=clearPage;
 
 addEventListener('keydown',e=>{
-  if(typing||$('keys').open||e.target.tagName==='INPUT')return;
+  if(typing||$('keys').open||['INPUT','SELECT'].includes(e.target.tagName))return;
   const k=e.key.toLowerCase();
   if(e.ctrlKey||e.metaKey){
     if(k==='z'){e.preventDefault();e.shiftKey?redo():undo()}
