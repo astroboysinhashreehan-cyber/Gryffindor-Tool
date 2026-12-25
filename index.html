@@ -1,0 +1,33 @@
+<!doctype html>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gryffindor Teacher Tool</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700&display=swap">
+<link rel="stylesheet" href="/style.css">
+<style>body{min-height:100vh;display:grid;place-items:center;padding:16px}.card{width:min(420px,100%)}h1{text-align:center;color:var(--red);margin-top:0}button{width:100%;margin-bottom:8px}</style>
+<main class="card">
+  <h1>Gryffindor Teacher Tool</h1>
+  <form id="f">
+    <label>Email<input id="email" type="email" required autocomplete="email"></label>
+    <label>Password (8 characters or more)<input id="password" type="password" required minlength="8" maxlength="72" autocomplete="current-password"></label>
+    <button name="login">Sign in</button>
+    <button name="signup">Create account</button>
+  </form>
+  <p id="msg" role="status"></p>
+</main>
+<script>
+const msg = document.getElementById('msg');
+const v = new URLSearchParams(location.search).get('verified');
+if (v) msg.textContent = v === '1' ? 'Email verified. You can sign in now.' : 'That link is invalid or expired. Create the account again for a new one.';
+document.getElementById('f').onsubmit = async e => {
+  e.preventDefault();
+  const action = e.submitter?.name || 'login';
+  msg.textContent = 'Please wait...';
+  try {
+    const r = await fetch('/api/' + action, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: email.value, password: password.value }) });
+    const d = await r.json();
+    if (r.ok && action === 'login') location.href = '/app';
+    else msg.textContent = d.error || d.message;
+  } catch { msg.textContent = 'Cannot reach the server.'; }
+};
+</script>

@@ -1,0 +1,168 @@
+<!doctype html>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gryffindor Teacher Tool</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700&display=swap">
+<link rel="stylesheet" href="/style.css">
+<style>
+body{height:100vh;display:flex;flex-direction:column}
+header{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 16px;border-bottom:3px solid var(--gold)}
+h1{color:var(--bright);font-size:22px;margin:0 auto 0 0}
+#board{flex:1;border:0;width:100%;min-height:0}
+section.work{flex:1;overflow:auto;padding:16px}
+.card{max-width:900px;margin:0 auto 16px}
+.cols{display:flex;flex-wrap:wrap;gap:12px}.cols label{flex:1;min-width:160px}
+table{width:100%;border-collapse:collapse;margin:12px 0}td,th{border:1px solid var(--gold);padding:8px;text-align:left}
+.scroll{overflow-x:auto}
+#print{display:none}
+@media print{body{display:block;height:auto;background:#fff}header,#board,section{display:none!important}#print{display:block;white-space:pre-wrap;font:13pt/1.5 Georgia,serif}}
+</style>
+<header>
+  <h1>Gryffindor Teacher Tool</h1>
+  <button data-tab="board" aria-pressed="true">Whiteboard</button>
+  <button data-tab="grader" aria-pressed="false">Answer sheet grader</button>
+  <button data-tab="planner" aria-pressed="false">Lesson planner</button>
+  <button id="out">Sign out</button>
+</header>
+<iframe id="board" title="Whiteboard" allow="fullscreen" allowfullscreen></iframe>
+
+<section class="work" id="grader" hidden>
+  <div class="card">
+    <h2>Answer sheet grader</h2>
+    <p>For objective answers such as A, B, C, D, true/false or single words.</p>
+    <label>Test name<input id="ename" maxlength="100"></label>
+    <label>Answer key, in order, separated by spaces or commas<textarea id="key" rows="2" placeholder="A C B D A"></textarea></label>
+    <label>Students, one per line as Name: answers. Use - for a skipped question.<textarea id="students" rows="7" placeholder="Asha: A C B D A&#10;Ravi: A B - D A"></textarea></label>
+    <div class="cols"><label>Marks per correct answer<input id="plus" type="number" value="1" min="0" step="0.25"></label>
+    <label>Marks cut per wrong answer<input id="minus" type="number" value="0" min="0" step="0.25"></label></div>
+    <button id="grade">Grade</button> <button id="csv" hidden>Download marks (CSV)</button> <button id="esave">Save test</button>
+    <p id="emsg" role="status"></p>
+    <div class="scroll"><table id="results"></table></div>
+    <div id="exams"></div>
+  </div>
+</section>
+
+<section class="work" id="planner" hidden>
+  <div class="card">
+    <h2>Lesson planner</h2>
+    <div class="cols"><label>Subject<input id="subject"></label><label>Class<input id="cls"></label><label>Minutes<input id="mins" type="number" value="40" min="10" max="600"></label></div>
+    <label>Topic<input id="topic" maxlength="100"></label>
+    <label>Learning goals<textarea id="goals" rows="2"></textarea></label>
+    <button id="make">Make outline</button>
+    <label>Plan (edit freely)<textarea id="plan" rows="14"></textarea></label>
+    <button id="psave">Save plan</button> <button id="ppdf">Save as PDF</button>
+    <p id="pmsg" role="status"></p>
+    <div id="plans"></div>
+  </div>
+</section>
+<div id="print"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const store = { exams: null, plans: null };
+async function api(url, method = 'GET', body) {
+  const r = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
+  if (r.status === 401) { location.href = '/'; throw Error('Signed out'); }
+  const d = await r.json();
+  if (!r.ok) throw Error(d.error);
+  return d;
+}
+function el(tag, text) { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; return e; }
+
+document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => {
+  document.querySelectorAll('[data-tab]').forEach(x => {
+    x.setAttribute('aria-pressed', x === b);
+    $(x.dataset.tab).hidden = x !== b;
+  });
+});
+$('out').onclick = async () => { await api('/api/logout', 'POST'); location.href = '/'; };
+
+// Saved items
+function showList(kind, box, load, msg) {
+  $(box).replaceChildren(el('h3', 'Saved'), ...store[kind].map((item, i) => {
+    const row = el('p'), open = el('button', item.name), del = el('button', 'Delete');
+    open.onclick = () => load(item);
+    del.onclick = async () => {
+      if (del.textContent === 'Delete') return void (del.textContent = 'Tap again to delete');
+      const next = store[kind].filter((_, j) => j !== i);
+      try { await api('/api/data/' + kind, 'PUT', next); store[kind] = next; showList(kind, box, load, msg); }
+      catch (e) { $(msg).textContent = e.message; }
+    };
+    row.append(open, ' ', del); return row;
+  }));
+}
+async function keep(kind, item, box, load, msg) {
+  if (!store[kind]) return void ($(msg).textContent = 'Saved items did not load. Refresh the page.');
+  const next = [item, ...store[kind].filter(x => x.name !== item.name)];
+  try { await api('/api/data/' + kind, 'PUT', next); store[kind] = next; showList(kind, box, load, msg); $(msg).textContent = 'Saved.'; }
+  catch (e) { $(msg).textContent = e.message; }
+}
+
+// Grader
+const split = t => t.trim().split(/[\s,]+/).filter(Boolean).map(x => x.toUpperCase());
+let rows = [];
+$('grade').onclick = () => {
+  const key = split($('key').value), plus = +$('plus').value, minus = +$('minus').value;
+  rows = []; $('results').replaceChildren(); $('csv').hidden = true; $('emsg').textContent = '';
+  if (!key.length) return void ($('emsg').textContent = 'Type the answer key first.');
+  const bad = [];
+  for (const line of $('students').value.split('\n').filter(l => l.trim())) {
+    const i = line.indexOf(':'), name = line.slice(0, i).trim(), ans = split(line.slice(i + 1));
+    if (i < 1 || ans.length !== key.length) { bad.push(name || line); continue; }
+    const right = ans.filter((a, j) => a === key[j]).length;
+    const skipped = ans.filter(a => a === '-').length;
+    const wrong = key.length - right - skipped;
+    const score = Math.round((right * plus - wrong * minus) * 100) / 100;
+    const wrongQs = ans.map((a, j) => a !== key[j] ? j + 1 : 0).filter(Boolean).join(' ');
+    rows.push([name, score, key.length * plus, right, wrong, skipped, wrongQs]);
+  }
+  if (bad.length) $('emsg').textContent = `Not graded (need "Name:" and ${key.length} answers): ${bad.join(', ')}`;
+  if (!rows.length) return;
+  const head = ['Name', 'Score', 'Out of', 'Right', 'Wrong', 'Skipped', 'Missed questions'];
+  $('results').append(...[head, ...rows].map((r, i) => { const tr = el('tr'); tr.append(...r.map(c => el(i ? 'td' : 'th', c))); return tr; }));
+  $('csv').hidden = false;
+};
+$('csv').onclick = () => {
+  const cell = v => { let s = String(v); if (typeof v === 'string' && /^[=+\-@]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };
+  const text = [['Name', 'Score', 'Out of', 'Right', 'Wrong', 'Skipped', 'Missed'], ...rows].map(r => r.map(cell).join(',')).join('\n');
+  const a = el('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv' })); a.download = 'marks.csv'; a.click();
+};
+const eFields = ['key', 'students', 'plus', 'minus'];
+const loadExam = x => { $('ename').value = x.name; eFields.forEach(f => $(f).value = x[f]); $('grade').click(); };
+$('esave').onclick = () => {
+  const name = $('ename').value.trim();
+  if (!name) return void ($('emsg').textContent = 'Give the test a name.');
+  keep('exams', { name, ...Object.fromEntries(eFields.map(f => [f, $(f).value])) }, 'exams', loadExam, 'emsg');
+};
+
+// Lesson planner
+$('make').onclick = () => {
+  const topic = $('topic').value.trim();
+  if (!topic) return void ($('pmsg').textContent = 'Type a topic first.');
+  const total = Math.min(600, Math.max(10, Math.round(+$('mins').value || 40)));
+  const parts = [['Starter', .1, 'One question to find out what students already know'],
+    ['Explain', .3, 'Teach the key ideas with one worked example'],
+    ['Guided practice', .25, 'Solve together on the whiteboard'],
+    ['Independent practice', .25, 'Students try on their own'],
+    ['Recap and exit question', .1, 'Each student writes one thing they learnt']];
+  let used = 0, done = 0;
+  const lines = parts.map(([name, share, what]) => {
+    done += share; const end = Math.round(total * done), line = `${used}-${end} min  ${name}: ${what}`; used = end; return line;
+  });
+  $('plan').value = `LESSON PLAN: ${topic}\nSubject: ${$('subject').value}    Class: ${$('cls').value}    Time: ${total} minutes\n\nGoals:\n${$('goals').value}\n\n${lines.join('\n')}\n\nMaterials:\n\nHomework:\n`;
+  $('pmsg').textContent = '';
+};
+const loadPlan = x => { $('topic').value = x.name; $('plan').value = x.text; };
+$('psave').onclick = () => {
+  const name = $('topic').value.trim();
+  if (!name || !$('plan').value) return void ($('pmsg').textContent = 'Add a topic and a plan first.');
+  keep('plans', { name, text: $('plan').value }, 'plans', loadPlan, 'pmsg');
+};
+$('ppdf').onclick = () => { $('print').textContent = $('plan').value; window.print(); };
+
+api('/api/me').then(async me => {
+  $('board').src = '/whiteboard?u=' + encodeURIComponent(me.id);
+  for (const [kind, load, msg] of [['exams', loadExam, 'emsg'], ['plans', loadPlan, 'pmsg']]) {
+    store[kind] = await api('/api/data/' + kind); showList(kind, kind, load, msg);
+  }
+}).catch(e => console.error(e));
+</script>
